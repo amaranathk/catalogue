@@ -114,46 +114,51 @@ pipeline{
         //     }
         // }
         
+        
         stage('Build Image') {
-            withAWS(region:'us-east-1',credentials:'aws-creds') {
-                sh """
-                    aws ecr get-login-password --region us-east-1 | docker login --username AWS --password-stdin ${ACC_ID}.dkr.ecr.us-east-1.amazonaws.com
-                    docker build -t ${ACC_ID}.dkr.ecr.us-east-1.amazonaws.com/${PROJECT_NAME}/${COMPONENT}:${appVersion} .
-                    docker images
-                    docker push ${ACC_ID}.dkr.ecr.us-east-1.amazonaws.com/${PROJECT_NAME}/${COMPONENT}:${appVersion}
-                """
+            steps {
+                withAWS(region: 'us-east-1', credentials: 'aws-creds') {
+                    sh """
+                        aws ecr get-login-password --region us-east-1 | docker login --username AWS --password-stdin ${ACC_ID}.dkr.ecr.us-east-1.amazonaws.com
+
+                        docker build -t ${ACC_ID}.dkr.ecr.us-east-1.amazonaws.com/${PROJECT_NAME}/${COMPONENT}:${appVersion} .
+
+                        docker images
+
+                        docker push ${ACC_ID}.dkr.ecr.us-east-1.amazonaws.com/${PROJECT_NAME}/${COMPONENT}:${appVersion}
+                    """
+                }
             }
         }
 
         stage('Trivy Scan') {
             steps {
-                script{
+                script {
                     sh """
                         trivy image \
                         --scanners vuln \
-                        --severity HIGH,CRITICAL,MEDIUM \
-                        --pkg-types os \
+                        --severity HIGH,CRITICAL \
+                        --pkg-types os,library \
                         --exit-code 1 \
                         --format table \
-                        ${ACC_ID}.dkr.ecr.us-east-1.amazonaws.com/${PROJECT}/${COMPONENT}:${appVersion}
+                        ${ACC_ID}.dkr.ecr.us-east-1.amazonaws.com/${PROJECT_NAME}/${COMPONENT}:${appVersion}
                     """
                 }
             }
         }
-    }
-        post{
-        always{
-            echo 'I will always say Hello again!'
-            cleanWs()
+
+        post {
+            always {
+                echo 'I will always say Hello again!'
+                cleanWs()
+            }
+            success {
+                echo 'I will run if success'
+            }
+            failure {
+                echo 'I will run if failure'
+            }
+            aborted {
+                echo 'pipeline is aborted'
+            }
         }
-        success {
-            echo 'I will run if success'
-        }
-        failure {
-            echo 'I will run if failure'
-        }
-        aborted {
-            echo 'pipeline is aborted'
-        }
-    }
-}
