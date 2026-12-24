@@ -1,4 +1,4 @@
-pipeline {
+/* pipeline {
     agent {
         node {
             label 'AGENT-1'
@@ -115,52 +115,164 @@ pipeline {
         // }
         
         
+//         stage('Build Image') {
+//             steps {
+//                 withAWS(region: 'us-east-1', credentials: 'aws-creds') {
+//                     sh """
+//                         aws ecr get-login-password --region us-east-1 | docker login --username AWS --password-stdin ${ACC_ID}.dkr.ecr.us-east-1.amazonaws.com
+
+//                         docker build -t ${ACC_ID}.dkr.ecr.us-east-1.amazonaws.com/${PROJECT_NAME}/${COMPONENT}:${appVersion} .
+
+//                         docker images
+
+//                         docker push ${ACC_ID}.dkr.ecr.us-east-1.amazonaws.com/${PROJECT_NAME}/${COMPONENT}:${appVersion}
+//                     """
+//                 }
+//             }
+//         }
+
+//         stage('Trivy Scan') {
+//             steps {
+//                 script {
+//                     sh """
+//                         trivy image \
+//                         --scanners vuln \
+//                         --severity HIGH,CRITICAL \
+//                         --pkg-types os,library \
+//                         --exit-code 1 \
+//                         --format table \
+//                         ${ACC_ID}.dkr.ecr.us-east-1.amazonaws.com/${PROJECT_NAME}/${COMPONENT}:${appVersion}
+//                     """
+//                 }
+//             }
+//         }
+
+//         post {
+//             always {
+//                 echo 'I will always say Hello again!'
+//                 cleanWs()
+//             }
+//             success {
+//                 echo 'I will run if success'
+//             }
+//             failure {
+//                 echo 'I will run if failure'
+//             }
+//             aborted {
+//                 echo 'pipeline is aborted'
+//             }
+//         }
+//     }
+// } */
+
+
+
+
+
+pipeline {
+    agent {
+        node {
+            label 'AGENT-1'
+        }
+    }
+
+    environment {
+        PROJECT_NAME = "roboshop"
+        ENVIRONMENT  = "dev"
+        COMPONENT    = "catalogue"
+        APP_VERSION  = ""
+        ACC_ID       = "160932097178"
+        AWS_REGION   = "us-east-1"
+    }
+
+    options {
+        timeout(time: 10, unit: 'MINUTES')
+        disableConcurrentBuilds()
+    }
+
+    stages {
+
+        stage("Read Version") {
+            steps {
+                script {
+                    def packageJSON = readJSON file: 'package.json'
+                    env.APP_VERSION = packageJSON.version.toString()
+
+                    echo "App version: ${env.APP_VERSION}"
+                }
+            }
+        }
+
+        stage("Install Dependencies") {
+            steps {
+                sh 'npm ci'
+            }
+        }
+
+        stage('Unit Test') {
+            steps {
+                sh 'npm test'
+            }
+        }
+
         stage('Build Image') {
             steps {
-                withAWS(region: 'us-east-1', credentials: 'aws-creds') {
-                    sh """
-                        aws ecr get-login-password --region us-east-1 | docker login --username AWS --password-stdin ${ACC_ID}.dkr.ecr.us-east-1.amazonaws.com
+                script {
+                    env.IMAGE_URI = "${env.ACC_ID}.dkr.ecr.${env.AWS_REGION}.amazonaws.com/${env.PROJECT_NAME}/${env.COMPONENT}:${env.APP_VERSION}"
 
-                        docker build -t ${ACC_ID}.dkr.ecr.us-east-1.amazonaws.com/${PROJECT_NAME}/${COMPONENT}:${appVersion} .
-
+                    sh '''
+                        docker build -t "$IMAGE_URI" .
                         docker images
-
-                        docker push ${ACC_ID}.dkr.ecr.us-east-1.amazonaws.com/${PROJECT_NAME}/${COMPONENT}:${appVersion}
-                    """
+                    '''
                 }
             }
         }
 
         stage('Trivy Scan') {
             steps {
-                script {
-                    sh """
-                        trivy image \
-                        --scanners vuln \
-                        --severity HIGH,CRITICAL \
-                        --pkg-types os,library \
-                        --exit-code 1 \
-                        --format table \
-                        ${ACC_ID}.dkr.ecr.us-east-1.amazonaws.com/${PROJECT_NAME}/${COMPONENT}:${appVersion}
-                    """
-                }
+                sh '''
+                    trivy image \
+                    --scanners vuln \
+                    --severity HIGH,CRITICAL \
+                    --pkg-types os,library \
+                    --exit-code 1 \
+                    --format table \
+                    "$IMAGE_URI"
+                '''
             }
         }
 
-        post {
-            always {
-                echo 'I will always say Hello again!'
-                cleanWs()
+        stage('Push Image') {
+            steps {
+                withAWS(region: 'us-east-1', credentials: 'aws-creds') {
+                    sh '''
+                        aws ecr get-login-password --region "$AWS_REGION" | \
+                        docker login --username AWS --password-stdin \
+                        "$ACC_ID.dkr.ecr.$AWS_REGION.amazonaws.com"
+
+                        docker push "$IMAGE_URI"
+                    '''
+                }
             }
-            success {
-                echo 'I will run if success'
-            }
-            failure {
-                echo 'I will run if failure'
-            }
-            aborted {
-                echo 'pipeline is aborted'
-            }
+        }
+    }
+
+    post {
+        always {
+            echo 'I will always say Hello again!'
+            cleanWs()
+        }
+
+        success {
+            echo 'Pipeline executed successfully!'
+        }
+
+        failure {
+            echo 'Pipeline execution failed!'
+        }
+
+        aborted {
+            echo 'Pipeline was aborted!'
         }
     }
 }
